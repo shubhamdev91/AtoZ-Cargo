@@ -95,7 +95,7 @@ function doPost(e) {
   var q;
   try { q = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, code: 'BAD', message: 'Bad request' }); }
   if (!keyOk_(q && q.key)) return json_({ ok: false, code: 'KEY', message: 'Not allowed' });
-  if (['login', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo'].indexOf(q.action) < 0) return json_({ ok: false, code: 'ACTION', message: 'Unknown action' });
+  if (['login', 'names', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo'].indexOf(q.action) < 0) return json_({ ok: false, code: 'ACTION', message: 'Unknown action' });
   var writes = ['login', 'add', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link'].indexOf(q.action) >= 0, lock;
   try {
     // One writer at a time, so two people can never get the same entry number.
@@ -138,7 +138,7 @@ function sheetStore_() {
     users: function () {
       return memo.users || (memo.users = values('USERS', 5).filter(function (r) { return str(r[0]); }).map(function (r) {
         var role = str(r[2]).toUpperCase();
-        return { name: str(r[0]), pin: str(r[1]), role: role === 'ADMIN' || role === 'APPROVER' ? role : 'OPERATOR', branch: str(r[3]), active: yes(r[4]) };
+        return { name: str(r[0]), pin: str(r[1]), role: role === 'ADMIN' || role === 'APPROVER' ? role : 'OPERATOR', branch: str(r[3]), active: str(r[4]).toUpperCase() !== 'NO' && r[4] !== false };  // only a name and a PIN are needed
       }));
     },
     types: function () {
@@ -207,10 +207,10 @@ function sheetStore_() {
       var b = DriveApp.getFileById(m[0]).getBlob(); return 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
     },
     log: function (who, what, no, text) { tab_('LOG').appendRow([new Date(), safe_(who), what, no, safe_(text)]); },
-    fails: function (name, add) {
-      var c = CacheService.getScriptCache(), k = 'pin_' + String(name).toLowerCase();
+    fails: function (key, add, seconds) {
+      var c = CacheService.getScriptCache(), k = 'pin_' + String(key).toLowerCase();
       if (add === null) { c.remove(k); return 0; }
-      var n = Number(c.get(k) || 0) + add; if (add) c.put(k, String(n), 600); return n;
+      var n = Number(c.get(k) || 0) + add; if (add) c.put(k, String(n), seconds); return n;
     }
   };
   return store;
@@ -356,7 +356,7 @@ var Spec = (function () {
 
     { name: 'GR REGISTER', color: '#f5b700', header: 1, paste: true, headers: ['ID', 'POD STATUS', 'BILLING STATUS', 'BRANCH', 'GR NO.', 'Date', 'BILLING PARTY', 'WAREHOUSE', 'Consingor', 'Consignee', 'Nag', 'Weight', 'From', 'TO', 'VEHICLE NO.', 'INVOICE NO', 'Vehicle type', 'SIZE', 'PROFET/LOSS', 'CH. NO.', 'DATE-2', 'FRIEGHT', 'DETENTION', 'LOADING & UNLOADING', 'CUSTOM & SLOT CHARGES', 'N/A', 'COMMISSION', 'TOTAL FRT', 'ADVANCE', 'TDS', 'BALANCE', 'BILLING', 'BROKER NAME.', 'OWN. NAME', 'PAN CARD', 'DECLARATION', 'POD RECEIVED DATE', 'BILL NO.', 'B.DATE', 'GST', 'OTHER', 'F.AMT', 'GRAND TOTAL FREIGHT AMOUNT', 'BILL SUBMISSION DATE', 'COURIER DATE', 'STORAGE DAYS', 'VEHICLE PLACED BY'], cells: {} },
     { name: 'EXTRA BILLS', color: '#f5b700', header: 1, headers: ['Extra bill no', 'Date', 'LR no', 'Amount ₹', 'Remark'], widths: [130, 100, 110, 110, 300], cells: {}, money: ['D2:D'], days: ['B2:B'], text: ['C2:C'] },
-    { name: 'USERS', color: '#f5b700', header: 1, headers: ['Name', 'PIN', 'Role', 'Branch', 'Active'], widths: [180, 90, 130, 140, 80], cells: {}, text: ['B2:B'] },
+    { name: 'USERS', color: '#f5b700', header: 1, headers: ['Name', 'PIN', 'Role', 'Branch', 'Active'], widths: [180, 90, 130, 140, 80], cells: { G1: 'Add a person: type a name and a 4-digit PIN in the yellow cells. They can log in at once.', G2: 'Remove a person: change Active to NO.', G3: 'Approver (can approve and pay): change Role to APPROVER and use 6 digits.' }, text: ['B2:B'] },
     { name: 'LISTS', color: '#f5b700', header: 1, headers: ['Type', 'English', 'Hindi', 'Register column', 'Bill to customer?', 'Photo needed?', 'Limit ₹', 'Reasons (English|Hindi, one per line)', 'Active', '', 'Branches', '', 'Setting', 'Value'], widths: [120, 140, 150, 200, 130, 115, 90, 300, 70, 30, 150, 30, 200, 240], cells: {} },
     { name: 'LR LINKS', color: '#9e9e9e', header: 1, headers: ['LR no', 'Main LR', 'Linked by', 'Date'], widths: [120, 120, 140, 140], cells: {}, text: ['A2:B'], dates: ['D2:D'] },
     { name: 'LOG', color: '#9e9e9e', header: 1, headers: ['Time', 'Who', 'What', 'Entry no', 'Detail'], widths: [150, 140, 120, 90, 420], cells: {}, dates: ['A2:A'] },
@@ -454,7 +454,7 @@ var Core = (function () {
    * store must provide (all synchronous):
    *   users() types() branches() lrs() lr(no) expenses() append(rows) update(no, patch)
    *   links() addLink(lr, main, by) savePhoto(dataUrl, name) readPhoto(ref)
-   *   log(user, action, no, text) fails(name, add|null) now()
+   *   log(user, action, no, text) fails(key, add|null, seconds) now()
    */
   function service(store) {
     function user(name) {
@@ -533,15 +533,19 @@ var Core = (function () {
       return out;
     }
 
-    return {
+    var api = {
       login: function (q) {
         var name = clean(q.name, 60);
-        if (store.fails(name, 0) >= 5) throw Fail('LOCKED', 'Too many wrong PINs. Try again after 10 minutes');
         var u = store.users().filter(function (x) { return x.active && x.name.toLowerCase() === name.toLowerCase(); })[0];
-        if (!u || !u.pin || String(u.pin) !== String(q.pin || '').trim()) { store.fails(name, 1); throw Fail('PIN', 'Name or PIN is wrong'); }
-        store.fails(name, null);
-        return { name: u.name, role: u.role, branch: u.branch };
+        // A 4-digit PIN is short, so guessing is stopped twice: 5 in 10 minutes and 20 in 6 hours. A new PIN in the sheet unlocks at once.
+        var key = name + (u ? '|' + u.pin : ''), long = key + '|long';
+        if (store.fails(key, 0) >= 5 || store.fails(long, 0) >= 20) throw Fail('LOCKED', 'Too many wrong PINs. Wait 10 minutes or ask the office for a new PIN');
+        if (!u || !u.pin || String(u.pin) !== String(q.pin || '').trim()) { store.fails(key, 1, 600); store.fails(long, 1, 21600); throw Fail('PIN', 'Name or PIN is wrong'); }
+        store.fails(key, null); store.fails(long, null);
+        return api.boot({ user: u.name });   // everything the first screen needs, so the phone asks only once
       },
+      // For the list on the login screen, before anyone has logged in. Names only.
+      names: function () { return { names: store.users().filter(function (x) { return x.active && x.pin; }).map(function (x) { return x.name; }) }; },
       boot: function (q) {
         var u = user(q.user);
         return { user: { name: u.name, role: u.role, branch: u.branch }, types: store.types(), lrs: store.lrs().map(pub), branches: store.branches() };
@@ -594,7 +598,7 @@ var Core = (function () {
         var no = 'E-' + (max + 1), photo = q.photo ? store.savePhoto(q.photo, no) : '', at = store.now();
         var codes = []; warn.forEach(function (w) { if (codes.indexOf(w.code) < 0) codes.push(w.code); });
         var rows = lines.map(function (l, i) {
-          return { no: no, at: at, lr: l.lr, type: type.id, amount: l.amount, reason: reason, paidTo: clean(q.paidTo, 80), branch: clean(q.branch, 40) || u.branch || '', vehicle: vehicle, by: u.name, photo: photo, status: 'WAITING', charge: '', why: '', decidedBy: '', decidedAt: '', note: '', paidBy: '', paidAt: '', ref: '', flags: codes.join(', '), bill: '', cid: cid };
+          return { no: no, at: at, lr: l.lr, type: type.id, amount: l.amount, reason: reason, paidTo: clean(q.paidTo, 80), branch: clean(q.branch, 40) || u.branch || (store.lr(l.lr) || {}).branch || '', vehicle: vehicle, by: u.name, photo: photo, status: 'WAITING', charge: '', why: '', decidedBy: '', decidedAt: '', note: '', paidBy: '', paidAt: '', ref: '', flags: codes.join(', '), bill: '', cid: cid };
         });
         store.append(rows);
         store.log(u.name, 'ENTERED', no, type.id + ' ' + amount + ' on ' + lrs.join(', '));
@@ -687,6 +691,7 @@ var Core = (function () {
         return { photo: store.readPhoto(rows[0].photo) };
       }
     };
+    return api;
   }
 
   return { OFFICE: OFFICE, PENDING: PENDING, TYPES: TYPES, OFFICE_TYPES: OFFICE_TYPES, WHY: WHY, needsWhy: needsWhy, normLr: normLr, parseAmount: parseAmount, split: split, sum: sum, rupees: rupees, clean: clean, service: service, Fail: Fail };

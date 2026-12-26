@@ -94,7 +94,7 @@ function doPost(e) {
   var q;
   try { q = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, code: 'BAD', message: 'Bad request' }); }
   if (!keyOk_(q && q.key)) return json_({ ok: false, code: 'KEY', message: 'Not allowed' });
-  if (['login', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo'].indexOf(q.action) < 0) return json_({ ok: false, code: 'ACTION', message: 'Unknown action' });
+  if (['login', 'names', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo'].indexOf(q.action) < 0) return json_({ ok: false, code: 'ACTION', message: 'Unknown action' });
   var writes = ['login', 'add', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link'].indexOf(q.action) >= 0, lock;
   try {
     // One writer at a time, so two people can never get the same entry number.
@@ -137,7 +137,7 @@ function sheetStore_() {
     users: function () {
       return memo.users || (memo.users = values('USERS', 5).filter(function (r) { return str(r[0]); }).map(function (r) {
         var role = str(r[2]).toUpperCase();
-        return { name: str(r[0]), pin: str(r[1]), role: role === 'ADMIN' || role === 'APPROVER' ? role : 'OPERATOR', branch: str(r[3]), active: yes(r[4]) };
+        return { name: str(r[0]), pin: str(r[1]), role: role === 'ADMIN' || role === 'APPROVER' ? role : 'OPERATOR', branch: str(r[3]), active: str(r[4]).toUpperCase() !== 'NO' && r[4] !== false };  // only a name and a PIN are needed
       }));
     },
     types: function () {
@@ -206,10 +206,10 @@ function sheetStore_() {
       var b = DriveApp.getFileById(m[0]).getBlob(); return 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
     },
     log: function (who, what, no, text) { tab_('LOG').appendRow([new Date(), safe_(who), what, no, safe_(text)]); },
-    fails: function (name, add) {
-      var c = CacheService.getScriptCache(), k = 'pin_' + String(name).toLowerCase();
+    fails: function (key, add, seconds) {
+      var c = CacheService.getScriptCache(), k = 'pin_' + String(key).toLowerCase();
       if (add === null) { c.remove(k); return 0; }
-      var n = Number(c.get(k) || 0) + add; if (add) c.put(k, String(n), 600); return n;
+      var n = Number(c.get(k) || 0) + add; if (add) c.put(k, String(n), seconds); return n;
     }
   };
   return store;

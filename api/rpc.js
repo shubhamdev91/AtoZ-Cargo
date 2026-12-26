@@ -1,7 +1,7 @@
 // The only server endpoint. Keeps the Google Sheet address and key on the server, and the login in a signed cookie.
 const crypto = require('crypto');
 
-const ACTIONS = new Set(['login', 'logout', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo']);
+const ACTIONS = new Set(['login', 'names', 'logout', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo']);
 const DAYS = 90;
 
 const b64 = (s) => Buffer.from(s).toString('base64url');
@@ -31,7 +31,7 @@ module.exports = async function handler(req, res) {
 
   const data = { ...(q.data || {}) };
   delete data.user;                                   // the name always comes from the signed cookie
-  if (q.action !== 'login') {
+  if (q.action !== 'login' && q.action !== 'names') {
     data.user = readToken(cookie(req, 'atoz'), secret);
     if (!data.user) return send(401, { ok: false, code: 'LOGIN', message: 'Please log in again' });
   }
@@ -43,7 +43,7 @@ module.exports = async function handler(req, res) {
     console.error('sheet call failed:', q.action, e && e.message);
     return send(502, { ok: false, code: 'NETWORK', message: 'Could not reach the sheet. Try again' });
   }
-  if (out.ok && q.action === 'login') setCookie(res, makeToken(out.data.name, secret), DAYS * 86400);
+  if (out.ok && q.action === 'login') setCookie(res, makeToken(out.data.user ? out.data.user.name : out.data.name, secret), DAYS * 86400);
   if (!out.ok && out.code === 'LOGIN') setCookie(res, '', 0);
   if (!out.ok && out.code === 'KEY') { console.error('SHEET_API_KEY does not match'); out = { ok: false, code: 'SETUP', message: 'The Google Sheet key is wrong' }; }
   send(200, out);

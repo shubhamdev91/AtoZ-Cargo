@@ -76,7 +76,7 @@ var Core = (function () {
    * store must provide (all synchronous):
    *   users() types() branches() lrs() lr(no) expenses() append(rows) update(no, patch)
    *   links() addLink(lr, main, by) savePhoto(dataUrl, name) readPhoto(ref)
-   *   log(user, action, no, text) fails(name, add|null) now()
+   *   log(user, action, no, text) fails(key, add|null, seconds) now()
    */
   function service(store) {
     function user(name) {
@@ -155,15 +155,19 @@ var Core = (function () {
       return out;
     }
 
-    return {
+    var api = {
       login: function (q) {
         var name = clean(q.name, 60);
-        if (store.fails(name, 0) >= 5) throw Fail('LOCKED', 'Too many wrong PINs. Try again after 10 minutes');
         var u = store.users().filter(function (x) { return x.active && x.name.toLowerCase() === name.toLowerCase(); })[0];
-        if (!u || !u.pin || String(u.pin) !== String(q.pin || '').trim()) { store.fails(name, 1); throw Fail('PIN', 'Name or PIN is wrong'); }
-        store.fails(name, null);
-        return { name: u.name, role: u.role, branch: u.branch };
+        // A 4-digit PIN is short, so guessing is stopped twice: 5 in 10 minutes and 20 in 6 hours. A new PIN in the sheet unlocks at once.
+        var key = name + (u ? '|' + u.pin : ''), long = key + '|long';
+        if (store.fails(key, 0) >= 5 || store.fails(long, 0) >= 20) throw Fail('LOCKED', 'Too many wrong PINs. Wait 10 minutes or ask the office for a new PIN');
+        if (!u || !u.pin || String(u.pin) !== String(q.pin || '').trim()) { store.fails(key, 1, 600); store.fails(long, 1, 21600); throw Fail('PIN', 'Name or PIN is wrong'); }
+        store.fails(key, null); store.fails(long, null);
+        return api.boot({ user: u.name });   // everything the first screen needs, so the phone asks only once
       },
+      // For the list on the login screen, before anyone has logged in. Names only.
+      names: function () { return { names: store.users().filter(function (x) { return x.active && x.pin; }).map(function (x) { return x.name; }) }; },
       boot: function (q) {
         var u = user(q.user);
         return { user: { name: u.name, role: u.role, branch: u.branch }, types: store.types(), lrs: store.lrs().map(pub), branches: store.branches() };
@@ -216,7 +220,7 @@ var Core = (function () {
         var no = 'E-' + (max + 1), photo = q.photo ? store.savePhoto(q.photo, no) : '', at = store.now();
         var codes = []; warn.forEach(function (w) { if (codes.indexOf(w.code) < 0) codes.push(w.code); });
         var rows = lines.map(function (l, i) {
-          return { no: no, at: at, lr: l.lr, type: type.id, amount: l.amount, reason: reason, paidTo: clean(q.paidTo, 80), branch: clean(q.branch, 40) || u.branch || '', vehicle: vehicle, by: u.name, photo: photo, status: 'WAITING', charge: '', why: '', decidedBy: '', decidedAt: '', note: '', paidBy: '', paidAt: '', ref: '', flags: codes.join(', '), bill: '', cid: cid };
+          return { no: no, at: at, lr: l.lr, type: type.id, amount: l.amount, reason: reason, paidTo: clean(q.paidTo, 80), branch: clean(q.branch, 40) || u.branch || (store.lr(l.lr) || {}).branch || '', vehicle: vehicle, by: u.name, photo: photo, status: 'WAITING', charge: '', why: '', decidedBy: '', decidedAt: '', note: '', paidBy: '', paidAt: '', ref: '', flags: codes.join(', '), bill: '', cid: cid };
         });
         store.append(rows);
         store.log(u.name, 'ENTERED', no, type.id + ' ' + amount + ' on ' + lrs.join(', '));
@@ -309,6 +313,7 @@ var Core = (function () {
         return { photo: store.readPhoto(rows[0].photo) };
       }
     };
+    return api;
   }
 
   return { OFFICE: OFFICE, PENDING: PENDING, TYPES: TYPES, OFFICE_TYPES: OFFICE_TYPES, WHY: WHY, needsWhy: needsWhy, normLr: normLr, parseAmount: parseAmount, split: split, sum: sum, rupees: rupees, clean: clean, service: service, Fail: Fail };

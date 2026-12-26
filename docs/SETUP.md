@@ -22,15 +22,17 @@ Whoever sets up Vercel makes the key first, and puts only its fingerprint in the
 
 ## 2. Add your people
 
-In the tab **USERS** write one row for each person.
+Open the tab **USERS**. On the next empty row type a **name** and a **4-digit PIN**. That is all: the name appears in the list on the login screen and the person can log in at once.
 
 | Column | What to write |
 |---|---|
-| Name | The name they will type to log in |
-| PIN | 4 digits or more. Use 6 for approvers |
-| Role | `OPERATOR` enters expenses. `APPROVER` approves and pays |
-| Branch | Their usual branch |
-| Active | `YES`. Change it to `NO` when someone leaves. They are locked out at once |
+| Name | Must be different for each person, for example "Ramesh KLB" |
+| PIN | 4 digits. Use 6 for approvers |
+| Role | Leave it for an operator. `APPROVER` can also approve and pay |
+| Branch | Can stay empty. Then the branch of the LR is used |
+| Active | Change it to `NO` when someone leaves. They are locked out at once |
+
+Anyone who has the link can see the names in the list, but nothing else. After 5 wrong PINs that name is locked for 10 minutes. Changing the PIN unlocks it.
 
 ## 3. Put the app on Vercel
 

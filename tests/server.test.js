@@ -29,6 +29,16 @@ test('with a key fingerprint, only the matching key works and no key is stored i
   assert.ok(w.post('login', { name: 'Ramesh', pin: '1111' }, key).ok); assert.ok(w.post('boot', { user: 'Ramesh' }, key).ok); assert.equal(w.key(), undefined);
   for (const bad of ['nope', '', fingerprint, null, 5, ['x']]) assert.equal(w.post('boot', { user: 'Ramesh' }, bad).code, 'KEY');
 });
+test('USERS: a name and a PIN are enough; NO locks out; the name list shows names only', () => {
+  const w = world({ seed: demoSeed }), u = w.sheet('USERS'); u.appendRow(['Suresh', '0042']); u.appendRow(['No Pin Yet', '']); u.appendRow(['Gone', '5555', 'OPERATOR', '', 'NO']); u.appendRow(['', '', 'OPERATOR', '', 'YES']);
+  const n = w.post('names', {}); assert.deepEqual(n.data, { names: ['Ramesh', 'Owner', 'Suresh'] }); const r = w.post('login', { name: 'Suresh', pin: '0042' }); assert.deepEqual(r.data.user, { name: 'Suresh', role: 'OPERATOR', branch: '' }); assert.ok(r.data.lrs.length && r.data.types.length);
+  assert.equal(w.post('login', { name: 'Gone', pin: '5555' }).code, 'PIN'); assert.equal(w.post('login', { name: 'No Pin Yet', pin: '' }).code, 'PIN'); assert.equal(w.post('login', { name: '', pin: '' }).code, 'PIN');
+  const e = w.post('add', entry({ user: 'Suresh' })); assert.equal(e.data.entry.branch, w.sheet('LR DATA').cells.find((x) => x && String(x[1]) === '501201')[4]);
+});
+test('guessing a PIN is stopped, and a new PIN in the sheet unlocks', () => {
+  const w = world({ seed: demoSeed }), go = (pin) => w.post('login', { name: 'Ramesh', pin }); for (let i = 0; i < 5; i++) assert.equal(go('000' + i).code, 'PIN'); assert.equal(go('1111').code, 'LOCKED'); assert.ok(w.post('login', { name: 'Owner', pin: '9999' }).ok);
+  w.sheet('USERS').getRange(2, 2).setValue('2222'); assert.ok(go('2222').ok);
+});
 test('photo comes back exactly, only to the right people', () => { const w = world({ seed: demoSeed }); w.post('add', entry({ user: 'Owner' })); assert.equal(w.post('photo', { user: 'Owner', no: 'E-1001' }).data.photo, JPG); assert.equal(w.post('photo', { user: 'Ramesh', no: 'E-1001' }).code, 'ROLE'); });
 test('the file to paste is up to date', () => { assert.equal(fs.readFileSync(path.join(__dirname, '../apps-script/AtoZ.gs'), 'utf8'), require('../scripts/build.js').script()); });
 

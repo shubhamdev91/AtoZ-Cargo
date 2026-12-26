@@ -9,7 +9,7 @@ afterEach(async () => { await ctx.close(); srv.close(); assert.deepEqual(errors,
 async function open(name, pin, hash = '') {
   const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   // The login cookie is "Secure"; localhost counts as secure in Chromium.
-  await ctx.clearCookies(); await p.goto(srv.url + '/' + hash); await p.fill('#name', name); await p.fill('#pin', pin); await p.click('text=Log in >> nth=-1'); await p.waitForSelector('#nav:not([hidden])'); return p;
+  await ctx.clearCookies(); await p.goto(srv.url + '/' + hash); await p.selectOption('#name', name); await p.fill('#pin', pin); await p.click('text=Log in >> nth=-1'); await p.waitForSelector('#nav:not([hidden])'); return p;
 }
 const shot = async (p, n) => { if (SHOTS) { await p.waitForTimeout(350); await p.screenshot({ path: path.join(SHOTS, n + '.png') }); } };
 const pick = async (p, q, lr) => { await p.fill('#lrq', q); await p.click(`[data-lr="${lr}"]`); };
@@ -25,6 +25,16 @@ test('whole job: enter with photo, slip, approve, pay', async () => {
   assert.equal(await p.getAttribute('[data-g=charge] [data-v=YES]', 'aria-pressed'), 'true'); await p.click('[data-ok]'); await p.waitForSelector('text=Nothing is waiting'); assert.equal(rows()[0][13], 'YES');
   await p.click('[data-tab=APPROVED]'); await p.fill('[data-ref]', '512345678901'); await shot(p, '6-to-pay'); await p.click('[data-pay]'); await p.waitForSelector('text=Nothing to pay'); assert.equal(rows()[0][12], 'PAID'); assert.equal(rows()[0][20], '512345678901');
   await p.click('[data-tab=""]'); await p.click('[data-open="E-1001"]'); await p.waitForSelector('#slip[src^=data]'); assert.match(await p.getAttribute('#slip', 'alt'), /Paid/); await shot(p, '7-slip-paid'); await p.click('#done'); await p.click('[data-go=lr]'); await p.fill('#tq', '501201'); await p.click('[data-track="501201"]'); await p.waitForSelector('text=All expenses'); assert.match(await p.textContent('#out'), /Labour/); await shot(p, '8-track-lr');
+});
+test('log in: pick a name from the sheet, new person appears, typing still works if names cannot load', async () => {
+  const p = await ctx.newPage(); await p.goto(srv.url); await p.waitForFunction(() => document.querySelectorAll('#name option').length > 1);
+  const names = () => p.locator('#name option').allTextContents(); assert.deepEqual((await names()).slice(1), ['Ramesh', 'Owner']); await shot(p, '0-login');
+  await p.click('text=Log in >> nth=-1'); assert.match(await p.textContent('#lerr'), /Choose your name/); await p.selectOption('#name', 'Ramesh'); await p.click('text=Log in >> nth=-1'); assert.match(await p.textContent('#lerr'), /Write your PIN/);
+  srv.w.sheet('USERS').appendRow(['Suresh KLB', '0042']); await p.reload(); await p.waitForFunction(() => [...document.querySelectorAll('#name option')].some((o) => o.textContent === 'Suresh KLB'));
+  await p.selectOption('#name', 'Suresh KLB'); await p.fill('#pin', '0042'); let boots = 0; p.on('request', (r) => { if (/"boot"/.test(r.postData() || '')) boots++; }); await p.click('text=Log in >> nth=-1'); await p.waitForSelector('#lrq'); assert.equal(boots, 0); assert.match(await p.textContent('#who'), /Suresh KLB/);
+  await p.click('#out1'); await p.waitForSelector('#pin'); assert.equal(await p.inputValue('#name'), 'Suresh KLB');
+  const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } }); const q = await c2.newPage(); await q.route('**/api/rpc', (r) => (/"names"/.test(r.request().postData()) ? r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":false,"code":"ACTION","message":"Unknown action"}' }) : r.continue()));
+  await q.goto(srv.url); await q.waitForSelector('input#name'); await q.fill('#name', 'Ramesh'); await q.fill('#pin', '1111'); await q.click('text=Log in >> nth=-1'); await q.waitForSelector('#lrq'); await c2.close();
 });
 test('repeat expense: stopped, can go back, or be saved with a warning', async () => {
   const p = await open('Ramesh', '1111'); const once = async () => { await pick(p, '501201', '501201'); await fill(p, 'LABOUR', 2120, 'Unloading'); await p.click('#save'); }; await once(); await p.click('#done');

@@ -52,11 +52,20 @@
   function showLogin() {
     closeSheet(); $('nav').hidden = true; $('who').innerHTML = '';
     var u = (/[?&]u=([^&]+)/.exec(location.search) || [])[1];
-    $('main').innerHTML = '<h1>Log in</h1><form id="lf"><label for="name">Your name <small>नाम</small></label><input id="name" autocomplete="username" autocapitalize="words" value="' + esc(u ? decodeURIComponent(u) : mem.get('name') || '') + '"><label for="pin">PIN <small>पिन</small></label><input id="pin" class="big" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8"><p class="err" id="lerr" role="alert"></p><button class="btn">Log in</button></form>';
+    var mine = u ? decodeURIComponent(u) : mem.get('name') || '', typed = '<input id="name" autocomplete="username" autocapitalize="words" value="' + esc(mine) + '">';
+    $('main').innerHTML = '<h1>Log in</h1><form id="lf"><label for="name">Your name <small>अपना नाम चुनिए</small></label><div id="nbox"></div><label for="pin">PIN <small>पिन</small></label><input id="pin" class="big" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8"><p class="err" id="lerr" role="alert"></p><button class="btn">Log in</button></form>';
+    // The names come from the USERS tab. The last list is kept, so it shows at once next time.
+    function pickName(names) {
+      if (!$('nbox')) return;
+      var now = ($('name') && $('name').value) || mine;
+      $('nbox').innerHTML = names ? '<select id="name"><option value="">Choose your name / नाम चुनिए</option>' + names.map(function (n) { return '<option' + (n.toLowerCase() === now.trim().toLowerCase() ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : typed;
+    }
+    var had = mem.get('names'); if (had && had.length) pickName(had); else $('nbox').innerHTML = '<select id="name" disabled><option value="">Loading names… / रुकिए…</option></select>';
+    call('names').then(function (r) { mem.set('names', r.names); if (!had || had.join('|') !== r.names.join('|')) pickName(r.names.length ? r.names : null); }, function () { if (!had || !had.length) pickName(null); });
     $('lf').onsubmit = function (ev) {
       ev.preventDefault(); var n = $('name').value.trim(), p = $('pin').value.trim(); $('lerr').textContent = '';
-      if (!n || !p) { $('lerr').textContent = 'Write your name and PIN'; return; }
-      busy(ev.target.querySelector('button'), function () { return call('login', { name: n, pin: p }).then(function (u) { mem.set('name', u.name); return start(); }, function (e) { if ($('lerr')) $('lerr').textContent = e.message; }); });
+      if (!n || !p) { $('lerr').textContent = n ? 'Write your PIN' : 'Choose your name'; return; }
+      busy(ev.target.querySelector('button'), function () { return call('login', { name: n, pin: p }).then(function (u) { mem.set('name', (u.user || u).name); return start(u.user ? u : null); }, function (e) { if ($('lerr')) $('lerr').textContent = e.message; }); });
     };
   }
 
@@ -340,9 +349,9 @@
   function fromHash() { var m = /^#(E-\d+)$/i.exec(location.hash); if (m && me) openEntry(m[1].toUpperCase()); }
   window.addEventListener('hashchange', fromHash);
 
-  function start() {
+  function start(ready) {
     var old = DEMO ? null : mem.get('lrs'); if (old) lrs = old;
-    return call('boot').then(function (r) {
+    return (ready ? Promise.resolve(ready) : call('boot')).then(function (r) {
       me = r.user; types = r.types; lrs = r.lrs; branches = r.branches; if (!DEMO) mem.set('lrs', lrs);
       view = boss() ? 'approve' : 'new'; waitingCount = 0; draw(); fromHash();
     });
