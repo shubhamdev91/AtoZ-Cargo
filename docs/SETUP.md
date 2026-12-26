@@ -12,6 +12,14 @@ You need the Google Sheet, this repository and a Vercel account. It takes about 
 
 "Anyone" only means that the app may knock. Every request without the key is refused.
 
+### Shorter way: no key to copy
+
+Whoever sets up Vercel makes the key first, and puts only its fingerprint in the script. A fingerprint cannot be turned back into the key.
+
+1. Make a long random key and save it in Vercel as `SHEET_API_KEY`.
+2. Write its SHA-256 (hex, small letters) in `KEY_FINGERPRINT` near the top of the script, then paste the script.
+3. If the Sheet already has all its tabs, skip steps 3 and 4 above and go straight to **Deploy**.
+
 ## 2. Add your people
 
 In the tab **USERS** write one row for each person.

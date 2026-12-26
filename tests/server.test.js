@@ -24,6 +24,11 @@ test('200 entries: every number is unique and nothing is overwritten', () => {
 });
 test('setup can run again without losing anything', () => { const w = world({ seed: demoSeed }); w.post('add', entry()); const before = JSON.stringify(w.sheet('EXPENSES').cells); const key = w.key(); w.ctx.firstRun(); assert.equal(JSON.stringify(w.sheet('EXPENSES').cells), before); assert.equal(w.key(), key); assert.ok(w.sheet('LR DATA').isHidden()); });
 test('wrong key, unknown action, removed staff and bad photo are refused', () => { const w = world({ seed: demoSeed }); assert.equal(w.post('boot', { user: 'Ramesh' }, 'nope').code, 'KEY'); assert.equal(w.post('boot', { user: 'Ramesh' }, '').code, 'KEY'); assert.equal(w.post('expenses', {}).code, 'ACTION'); assert.equal(w.post('constructor', {}).code, 'ACTION'); assert.equal(w.post('login', { name: 'Old Staff', pin: '4444' }).code, 'PIN'); assert.equal(w.post('boot', { user: 'Old Staff' }).code, 'LOGIN'); assert.equal(w.post('add', entry({ photo: 'data:text/html;base64,AAAA' })).code, 'PHOTO'); assert.equal(w.sheet('EXPENSES').getLastRow(), 1); });
+test('with a key fingerprint, only the matching key works and no key is stored in the sheet', () => {
+  const key = 'f'.repeat(20) + '-real', fingerprint = require('crypto').createHash('sha256').update(key).digest('hex'); const w = world({ seed: demoSeed, fingerprint });
+  assert.ok(w.post('login', { name: 'Ramesh', pin: '1111' }, key).ok); assert.ok(w.post('boot', { user: 'Ramesh' }, key).ok); assert.equal(w.key(), undefined);
+  for (const bad of ['nope', '', fingerprint, null, 5, ['x']]) assert.equal(w.post('boot', { user: 'Ramesh' }, bad).code, 'KEY');
+});
 test('photo comes back exactly, only to the right people', () => { const w = world({ seed: demoSeed }); w.post('add', entry({ user: 'Owner' })); assert.equal(w.post('photo', { user: 'Owner', no: 'E-1001' }).data.photo, JPG); assert.equal(w.post('photo', { user: 'Ramesh', no: 'E-1001' }).code, 'ROLE'); });
 test('the file to paste is up to date', () => { assert.equal(fs.readFileSync(path.join(__dirname, '../apps-script/AtoZ.gs'), 'utf8'), require('../scripts/build.js').script()); });
 

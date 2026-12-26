@@ -6,6 +6,7 @@
  * (Execute as: Me, Who has access: Anyone). Requests without the secret key are refused.
  */
 var SHEET_ID = ''; // leave empty if this script was opened from inside the Sheet (Extensions > Apps Script)
+var KEY_FINGERPRINT = ''; // optional: SHA-256 of the app's key. Then no key is made here and none has to be copied
 var TZ = 'Asia/Kolkata';
 var LAKH = '[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;#,##0'; // 12,34,567
 
@@ -17,8 +18,9 @@ function tab_(name) { var s = book_().getSheetByName(name); if (!s) throw new Er
 function firstRun() {
   setup();
   var p = PropertiesService.getScriptProperties();
-  if (!p.getProperty('API_KEY')) p.setProperty('API_KEY', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
   photoFolder_();
+  if (KEY_FINGERPRINT) { Logger.log('Ready. Now use Deploy > New deployment > Web app.'); return; }
+  if (!p.getProperty('API_KEY')) p.setProperty('API_KEY', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
   Logger.log('SHEET_API_KEY = ' + p.getProperty('API_KEY'));
   Logger.log('Copy this key. Now use Deploy > New deployment > Web app.');
 }
@@ -81,11 +83,17 @@ function dailyReport() {
 
 function doGet() { return json_({ ok: true, app: 'AtoZ expense sheet' }); }
 
+function keyOk_(key) {
+  if (typeof key !== 'string' || !key) return false;
+  if (!KEY_FINGERPRINT) return key === PropertiesService.getScriptProperties().getProperty('API_KEY');
+  var hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+  return hash === KEY_FINGERPRINT;
+}
+
 function doPost(e) {
   var q;
   try { q = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, code: 'BAD', message: 'Bad request' }); }
-  var key = PropertiesService.getScriptProperties().getProperty('API_KEY');
-  if (!key || q.key !== key) return json_({ ok: false, code: 'KEY', message: 'Not allowed' });
+  if (!keyOk_(q && q.key)) return json_({ ok: false, code: 'KEY', message: 'Not allowed' });
   if (['login', 'boot', 'lrInfo', 'add', 'get', 'list', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link', 'photo'].indexOf(q.action) < 0) return json_({ ok: false, code: 'ACTION', message: 'Unknown action' });
   var writes = ['login', 'add', 'decide', 'pay', 'setCharge', 'cancel', 'setLr', 'link'].indexOf(q.action) >= 0, lock;
   try {

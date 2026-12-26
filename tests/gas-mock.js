@@ -35,7 +35,7 @@ function makeSheet(name) {
     appendRow(v) { const r = last() + 1; v.forEach((x, i) => put(r, i + 1, x)); }
   };
 }
-function world({ seed } = {}) {
+function world({ seed, fingerprint } = {}) {
   const sheets = [], props = {}, cache = {}, files = {}; let tz = 'GMT', locked = false, ids = 0;
   const book = { getSheetByName: (n) => sheets.find((s) => s.name === n) || null, getSheets: () => sheets, insertSheet: (n) => { const s = makeSheet(n); sheets.push(s); return s; }, getSpreadsheetTimeZone: () => tz, setSpreadsheetTimeZone: (t) => { tz = t; }, setSpreadsheetLocale() {}, getUrl: () => 'https://sheet' };
   const store = { getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); } };
@@ -45,12 +45,13 @@ function world({ seed } = {}) {
     PropertiesService: { getScriptProperties: () => store }, CacheService: { getScriptCache: () => ({ get: (k) => cache[k] ?? null, put: (k, v) => { cache[k] = v; }, remove: (k) => { delete cache[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => (locked ? false : (locked = true)), releaseLock: () => { locked = false; } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ setMimeType: () => t }) }, Logger: { log() {} },
-    Utilities: { getUuid: () => crypto.randomUUID(), base64Decode: (s) => [...Buffer.from(s, 'base64')], base64Encode: (b) => Buffer.from(b).toString('base64'), newBlob: (b, t, n) => ({ getBytes: () => b, getContentType: () => t, getName: () => n }) },
+    Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, computeDigest: (a, s) => [...new Int8Array(crypto.createHash(a).update(s).digest())], getUuid: () => crypto.randomUUID(), base64Decode: (s) => [...Buffer.from(s, 'base64')], base64Encode: (b) => Buffer.from(b).toString('base64'), newBlob: (b, t, n) => ({ getBytes: () => b, getContentType: () => t, getName: () => n }) },
     DriveApp: { getFolderById: folder, createFolder: () => folder('folder1'), getFileById: (id) => { if (!files[id]) throw new Error('no file'); return { getBlob: () => files[id] }; } }
   };
   vm.createContext(ctx);
   // Runs the same single file that is pasted into Apps Script.
   vm.runInContext(require('../scripts/build.js').script(), ctx, { filename: 'AtoZ.gs' });
+  if (fingerprint) ctx.KEY_FINGERPRINT = fingerprint;
   ctx.firstRun();
   if (seed) seed({ book, sheet: (n) => book.getSheetByName(n), ctx });
   const post = (action, data, key = props.API_KEY) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ key, action, data }) } }));
