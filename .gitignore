@@ -1,0 +1,9 @@
+node_modules/
+.vercel/
+.env*
+# Never put company data in this repository
+*.xlsx
+*.xls
+*.csv
+*.m4a
+data/
